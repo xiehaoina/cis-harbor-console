@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CIS Harbor Console · Interactive Prototype</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <a href="#/hub" class="brand" id="brand-link">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2 2 7l10 5 10-5-10-5Z"/>
+              <path d="m2 17 10 5 10-5"/>
+              <path d="m2 12 10 5 10-5"/>
+            </svg>
+          </span>
+          <span class="brand-name">CIS Harbor</span>
+          <span class="brand-tag">Console</span>
+        </a>
+
+        <nav class="mode-switch" aria-label="控制台模式切换">
+          <button type="button" class="mode-btn" data-mode="hub" id="mode-hub-btn">Hub 展现门户</button>
+          <button type="button" class="mode-btn" data-mode="admin" id="mode-admin-btn">Admin 管理后台</button>
+        </nav>
+
+        <div class="env-select-wrap" title="当前环境上下文">
+          <span class="env-dot" id="env-dot"></span>
+          <select id="env-selector" class="topbar-select" aria-label="选择环境">
+            <option value="local-workspace">local-workspace</option>
+            <option value="vke-staging">vke-staging (sim)</option>
+            <option value="prod-readonly">prod-readonly (sim)</option>
+          </select>
+        </div>
+
+        <div class="env-select-wrap" title="当前协作项目（Project，对应后端 tenant，避免与模板 workspaces 混淆）">
+          <span class="role-label">Project</span>
+          <select id="project-selector" class="topbar-select" aria-label="选择项目">
+            <option value="cis-procurement-rl">cis-procurement-rl</option>
+            <option value="cis-workplace-cua">cis-workplace-cua</option>
+            <option value="cis-finance-eval">cis-finance-eval</option>
+            <option value="cis-legal-compliance">cis-legal-compliance</option>
+            <option value="default">default</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <button type="button" class="search-trigger" id="cmdk-trigger" title="全局搜索 (⌘K / Ctrl+K)">
+          <span class="search-icon">⌕</span>
+          <span>搜索 Task / Template / Run...</span>
+          <kbd>⌘K</kbd>
+        </button>
+
+        <button type="button" class="btn btn-sm" id="docs-nav-btn" title="使用指南 & CLI 命令工作台" style="display:inline-flex;align-items:center;gap:5px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:14px;height:14px;flex-shrink:0"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg><span>文档 &amp; CLI</span></button>
+
+        <div class="role-switch-wrap" title="切换角色以实时体验 Fail-Closed RBAC">
+          <span class="role-label">角色</span>
+          <select id="role-selector" class="topbar-select role-select" aria-label="切换体验角色">
+            <option value="admin">admin (全权限)</option>
+            <option value="operator">operator (运维)</option>
+            <option value="researcher">researcher (算法/评测)</option>
+            <option value="author">author (任务作者)</option>
+            <option value="viewer">viewer (只读访客)</option>
+          </select>
+        </div>
+
+        <button type="button" class="icon-btn" id="theme-toggle" title="切换浅色/深色主题" aria-label="切换主题">◐</button>
+        <button type="button" class="icon-btn" id="reset-demo-btn" title="重置所有模拟操作状态" aria-label="重置演示数据">↺</button>
+      </div>
+    </header>
+
+    <!-- Embedded Read-Only Header (visible only when ?embed=1) -->
+    <div id="embed-bar" class="banner banner-info hidden"></div>
+
+    <!-- System Context Banner(s) -->
+    <div id="banner-stack" class="banner-stack"></div>
+
+    <!-- Body Shell -->
+    <div class="workspace-body">
+      <aside id="sidebar" class="sidebar" aria-label="侧边导航"></aside>
+      <main id="main-view" class="main-content" tabindex="-1"></main>
+    </div>
+  </div>
+
+  <!-- Overlays -->
+  <div id="drawer-root" class="hidden"></div>
+  <div id="modal-root" class="hidden"></div>
+  <div id="cmdk-root" class="hidden"></div>
+  <div id="toast-root" class="toast-stack" aria-live="polite"></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,68 @@
+replicaCount: 2
+
+image:
+  repository: ghcr.io/xiehaoina/cis-harbor-console
+  tag: "0.1.0"
+  # Optional immutable digest pinning (preferred in production):
+  # digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  digest: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+podAnnotations: {}
+podLabels: {}
+
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 4173
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  # Example private ALB / NGINX / TCE Ingress annotations:
+  # kubernetes.io/ingress.class: nginx
+  hosts:
+    - host: harbor-console.example.internal
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+  # - secretName: cis-harbor-console-tls
+  #   hosts:
+  #     - harbor-console.example.internal
+
+networkPolicy:
+  enabled: true
+  # Allowed private CIDRs or ingress controller namespace selector
+  allowedIngressCidrs:
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 192.168.0.0/16
+  # Optional: also allow egress to P1 Control Plane 8443 in this namespace
+  controlPlaneNamespace: ""
+  controlPlanePort: 8443
+
+env:
+  xFrameOptions: "SAMEORIGIN"
+  extra: []
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

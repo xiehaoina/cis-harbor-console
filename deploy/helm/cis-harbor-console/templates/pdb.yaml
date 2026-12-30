@@ -1,0 +1,13 @@
+{{- if .Values.podDisruptionBudget.enabled -}}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "cis-harbor-console.fullname" . }}
+  labels:
+    {{- include "cis-harbor-console.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "cis-harbor-console.selectorLabels" . | nindent 6 }}
+{{- end }}

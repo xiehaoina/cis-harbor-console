@@ -1,0 +1,122 @@
+name: Console CI & Image Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Sanitization check
+        run: |
+          set -eu
+          if git grep -nE '/Users/' -- . ':!.github/workflows/console-ci.yml' ':!tests/test_server.py'; then
+            echo "ERROR: local /Users/ path found in tracked files" >&2
+            exit 1
+          fi
+          if git grep -nE -- '-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----' -- . ':!.github/workflows/console-ci.yml'; then
+            echo "ERROR: PEM private key header found in tracked files" >&2
+            exit 1
+          fi
+          echo "Sanitization check passed"
+
+      - name: Unit & smoke tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Validate Helm chart & workflow YAML
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import sys
+
+          try:
+              import yaml
+          except ImportError:
+              print("PyYAML not installed, skipping strict YAML parse")
+              sys.exit(0)
+
+          for p in [
+              Path("deploy/helm/cis-harbor-console/Chart.yaml"),
+              Path("deploy/helm/cis-harbor-console/values.yaml"),
+              Path(".github/workflows/console-ci.yml"),
+          ]:
+              yaml.safe_load(p.read_text(encoding="utf-8"))
+              print(f"YAML OK: {p}")
+          PY
+
+  build-and-publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Build linux/amd64 image & smoke test
+        run: |
+          set -eu
+          SHORT_SHA="$(git rev-parse --short HEAD)"
+          IMAGE_LOCAL="cis-harbor-console:${SHORT_SHA}"
+          docker build --platform linux/amd64 -t "$IMAGE_LOCAL" .
+          CID="$(docker run -d -p 127.0.0.1:14173:4173 "$IMAGE_LOCAL")"
+          trap 'docker rm -f "$CID" >/dev/null 2>&1 || true' EXIT
+          python3 - <<'PY'
+          import json, time, urllib.request
+          for path in ("/healthz", "/readyz"):
+              last = None
+              for _ in range(20):
+                  try:
+                      with urllib.request.urlopen(f"http://127.0.0.1:14173{path}", timeout=2) as r:
+                          assert r.status == 200
+                          print(path, json.loads(r.read()))
+                          break
+                  except Exception as exc:
+                      last = exc
+                      time.sleep(0.5)
+              else:
+                  raise SystemExit(f"{path} failed: {last}")
+          PY
+          echo "IMAGE_LOCAL=${IMAGE_LOCAL}" >> "$GITHUB_ENV"
+          echo "SHORT_SHA=${SHORT_SHA}" >> "$GITHUB_ENV"
+
+      - name: Push image to GHCR (main / dispatch)
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tag & push GHCR image
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          set -eu
+          REMOTE="ghcr.io/${{ github.repository_owner }}/cis-harbor-console"
+          docker tag "$IMAGE_LOCAL" "${REMOTE}:${SHORT_SHA}"
+          docker tag "$IMAGE_LOCAL" "${REMOTE}:latest"
+          docker push "${REMOTE}:${SHORT_SHA}"
+          docker push "${REMOTE}:latest"
+          echo "### Published Image" >> "$GITHUB_STEP_SUMMARY"
+          echo "- \`${REMOTE}:${SHORT_SHA}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Deploy: \`helm upgrade --install cis-harbor-console ./deploy/helm/cis-harbor-console -n cis-console --create-namespace --set-string image.repository=${REMOTE} --set-string image.tag=${SHORT_SHA}\`" >> "$GITHUB_STEP_SUMMARY"
