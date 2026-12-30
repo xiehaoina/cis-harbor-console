@@ -8,7 +8,6 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -68,6 +67,10 @@ jobs:
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      CR_DOMAIN: ${{ vars.VOLC_CR_DOMAIN || 'cis-harbor-cn-shanghai.cr.volces.com' }}
+      CR_NAMESPACE: ${{ vars.VOLC_CR_NAMESPACE || 'harbor' }}
+      CR_REPO: ${{ vars.VOLC_CR_REPO || 'cis-harbor-console' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -100,23 +103,48 @@ jobs:
           echo "IMAGE_LOCAL=${IMAGE_LOCAL}" >> "$GITHUB_ENV"
           echo "SHORT_SHA=${SHORT_SHA}" >> "$GITHUB_ENV"
 
-      - name: Push image to GHCR (main / dispatch)
+      - name: Check Volcengine CR credentials
+        id: cr_auth
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          VOLC_CR_USERNAME: ${{ secrets.VOLC_CR_USERNAME }}
+          VOLC_CR_PASSWORD: ${{ secrets.VOLC_CR_PASSWORD }}
+        run: |
+          if [ -n "${VOLC_CR_USERNAME}" ] && [ -n "${VOLC_CR_PASSWORD}" ]; then
+            echo "has_cr_creds=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_cr_creds=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Volcengine CR push skipped (credentials not configured)"
+              echo "Add repository secrets \`VOLC_CR_USERNAME\` and \`VOLC_CR_PASSWORD\` in **Settings → Secrets and variables → Actions** to enable automatic push to \`${CR_DOMAIN}/${CR_NAMESPACE}/${CR_REPO}\`."
+              echo "Optional variables: \`VOLC_CR_DOMAIN\`, \`VOLC_CR_NAMESPACE\`, \`VOLC_CR_REPO\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Login to Volcengine Private CR
+        if: steps.cr_auth.outputs.has_cr_creds == 'true'
         uses: docker/login-action@v3
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          registry: ${{ env.CR_DOMAIN }}
+          username: ${{ secrets.VOLC_CR_USERNAME }}
+          password: ${{ secrets.VOLC_CR_PASSWORD }}
 
-      - name: Tag & push GHCR image
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      - name: Tag & push image to Volcengine CR
+        if: steps.cr_auth.outputs.has_cr_creds == 'true'
         run: |
           set -eu
-          REMOTE="ghcr.io/${{ github.repository_owner }}/cis-harbor-console"
+          REMOTE="${CR_DOMAIN}/${CR_NAMESPACE}/${CR_REPO}"
           docker tag "$IMAGE_LOCAL" "${REMOTE}:${SHORT_SHA}"
           docker tag "$IMAGE_LOCAL" "${REMOTE}:latest"
           docker push "${REMOTE}:${SHORT_SHA}"
           docker push "${REMOTE}:latest"
-          echo "### Published Image" >> "$GITHUB_STEP_SUMMARY"
-          echo "- \`${REMOTE}:${SHORT_SHA}\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Deploy: \`helm upgrade --install cis-harbor-console ./deploy/helm/cis-harbor-console -n cis-console --create-namespace --set-string image.repository=${REMOTE} --set-string image.tag=${SHORT_SHA}\`" >> "$GITHUB_STEP_SUMMARY"
+          IMAGE_DIGEST="$(docker inspect --format='{{index .RepoDigests 0}}' "${REMOTE}:${SHORT_SHA}" | cut -d'@' -f2)"
+          {
+            echo "### Published Image (Volcengine Private CR)"
+            echo "- Tag: \`${REMOTE}:${SHORT_SHA}\`"
+            echo "- Digest: \`${IMAGE_DIGEST}\`"
+            echo "- Deploy:"
+            echo '```sh'
+            echo "helm upgrade --install cis-harbor-console ./deploy/helm/cis-harbor-console -n cis-console --create-namespace --set-string image.repository=${REMOTE} --set-string image.digest=${IMAGE_DIGEST} --set 'imagePullSecrets[0].name=volc-cr-pull-secret' --wait --timeout 180s"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

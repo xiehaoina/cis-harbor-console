@@ -1,14 +1,16 @@
 replicaCount: 2
 
 image:
-  repository: ghcr.io/xiehaoina/cis-harbor-console
+  repository: cis-harbor-cn-shanghai.cr.volces.com/harbor/cis-harbor-console
   tag: "0.1.0"
   # Optional immutable digest pinning (preferred in production):
   # digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
   digest: ""
   pullPolicy: IfNotPresent
 
+# Required when pulling from Private Volcengine CR:
 imagePullSecrets: []
+# - name: volc-cr-pull-secret
 nameOverride: ""
 fullnameOverride: ""
 
